@@ -1,7 +1,7 @@
 package org.aternos.idletimeout;
 
 import com.hypixel.hytale.logger.HytaleLogger;
-import com.hypixel.hytale.server.core.HytaleServer;
+import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.event.events.player.PlayerDisconnectEvent;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.plugin.JavaPluginInit;
@@ -14,11 +14,20 @@ import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public class IdleTimeoutPlugin extends JavaPlugin {
 
     public static final HytaleLogger LOGGER = HytaleLogger.forEnclosingClass();
     private final Map<UUID, PlayerInfo> playerInfoMap = new HashMap<>();
+    // Own executor: the server's shared scheduler changed its API between server versions
+    private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "IdleTimeout");
+        thread.setDaemon(true);
+        return thread;
+    });
     private IdleTimeoutConfig config;
     private boolean loaded = false;
 
@@ -34,7 +43,7 @@ public class IdleTimeoutPlugin extends JavaPlugin {
 
         LOGGER.atInfo().log("Setting up plugin " + this.getName());
         config = IdleTimeoutConfig.load();
-        HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(this::updatePlayers, 1000, 1000, java.util.concurrent.TimeUnit.MILLISECONDS);
+        executor.scheduleAtFixedRate(this::updatePlayers, 1000, 1000, TimeUnit.MILLISECONDS);
         this.getEventRegistry().register(PlayerDisconnectEvent.class, event -> playerInfoMap.remove(event.getPlayerRef().getUuid()));
     }
 
@@ -54,7 +63,7 @@ public class IdleTimeoutPlugin extends JavaPlugin {
             var kickAfter = info.getLastActiveTime().plus(timeout, ChronoUnit.MINUTES);
             if (Instant.now().isAfter(kickAfter)) {
                 LOGGER.atInfo().log("Kicking idle player " + info.getUuid());
-                player.getPacketHandler().disconnect("You have been kicked for being idle too long.");
+                player.getPacketHandler().disconnect(Message.raw("You have been kicked for being idle too long."));
             }
         }
     }
